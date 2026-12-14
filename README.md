@@ -1,12 +1,10 @@
 # AccuUp Price Finder
 
-تطبيق محلي لمقارنة أسعار الاشتراكات والخدمات الرقمية في مصادر تيليغرام المصرّح بها. يدعم البحث بعدة لغات، وتصفّح قوائم المتاجر، وفصل عروض الضمان عن الحالات غير الواضحة.
+Compare digital subscription offers across authorized Telegram channels and store bots. AccuUp runs locally, matches multilingual service names, removes duplicate offers and groups results by warranty status.
 
-[English quick start](#english-quick-start) · [Windows and feature guide](docs/guide.md)
+## Docker quick start
 
-## التشغيل باستخدام Docker
-
-تحتاج إلى Docker Desktop في وضع Linux containers أو Docker Engine مع Compose حديث يدعم `--wait` و`start_interval`. تحتاج إلى الإنترنت لبناء الصورة أول مرة. تطبيق Docker مستقل عن نسخة ويندوز ولا يحتاج إلى تثبيت Python على الجهاز.
+Install Git and Docker Desktop in Linux container mode, or Docker Engine with a recent Compose version supporting `--wait` and `start_interval`. The first build needs internet access. Docker includes Python and Chromium.
 
 ~~~sh
 git clone https://github.com/Retaj249/Telegram-best-price-scrapper.git
@@ -15,40 +13,48 @@ docker compose up -d --build --wait
 docker compose exec -T app cat /tmp/accuup-url
 ~~~
 
-افتح الرابط الكامل الذي يطبعه الأمر الأخير. يتضمن رمز دخول خاصًا بك بعد `#` ويتغير عند إعادة تشغيل الخدمة. العنوان وحده بدون الرمز لا يكفي. لا تنشر الرابط أو تضعه في لقطة شاشة. على ويندوز يمكنك بدل الأمرين الأخيرين فتح **Start-Docker.cmd** من مجلد المشروع.
+Open the **full private URL** printed by the last command, including the token after `#`. Keep it private and run the last command again after each restart.
 
-### جرّب البحث أولًا
+On Windows, double-click **Start-Docker.cmd** in the cloned folder instead of running the last two commands. For native Windows installation, see the [Windows and feature guide](docs/guide.md).
 
-1. أبقِ **Sample ads** محددًا. اكتب `ChatGPT Plus` واختر آخر 12 ساعة ثم اضغط **Start Search**. ستظهر خمسة عروض تجريبية بعد إزالة التكرار. لا تحتاج إلى تيليغرام أو مفتاح AI لهذه التجربة.
-2. غيّر المدة إلى يوم واحد لتشاهد عرضًا إضافيًا. استخدم **Filters** لتحديد العملة أو المدة أو نوع الحساب أو المخزون أو أعلى سعر بالدولار.
-3. اضغط على العرض لقراءة النص والتفاصيل. يعرض **Review** الحالات غير الواضحة. عند البحث الفعلي يفتح **Open** الرسالة أو محادثة البوت.
+## Try a sample search
 
-### ربط تيليغرام
+1. Select **Sample ads**, enter `ChatGPT Plus`, choose the last 12 hours and click **Start Search**. Expect five unique offers. Switching to one day adds a sixth.
+2. Use **Filters** to narrow results by currency, duration, account, stock or maximum USD price. **Review** contains offers with unclear terms.
+3. Click a row for the excerpt and details. For live offers, **Open** takes you to the original message or bot chat.
 
-- شغّل Clash Verge أو بروكسي SOCKS5 يمكن للحاوية الوصول إليه. الإعداد الافتراضي هو `host.docker.internal:7897` على Docker Desktop. لا تحتاج إلى تغيير بروكسي النظام.
-- اضغط **Connect Telegram → Clash Verge → Test & save**. غيّر المنفذ إذا كان مختلفًا عن منفذ Mixed أو SOCKS لديك.
-- اضغط **Open Telegram Web** واسمح بفتح التبويب المحلي. في تطبيق الهاتف اختر **الإعدادات ← الأجهزة ← ربط جهاز** وامسح رمز QR من نافذة Chromium. أكمل أي تحقق داخل تيليغرام. يمكنك العودة للنافذة من **Telegram Web → View browser**.
-- اجعل مجلد **Digital** ظاهرًا في Telegram Web وضع فيه القنوات والمتاجر المطلوبة. ارجع للوحة، واضغط **Select sources** ثم حدّد المصادر و**Done**. استخدم **Refresh** بعد تغيير المجلد. قد يعلّم فتح المحادثة الرسائل كمقروءة.
-- افحص كل مصدر قبل استخدام **Select all**. لا تختَر محادثات شخصية. لا تتفاعل مع تبويبات البحث أثناء تشغيله.
-- يدعم وضع الويب أربعة مصادر بالتوازي كحد أقصى. خيار **Telegram API** متاح أيضًا لأصحاب API ID وAPI hash، لكن تصفح قوائم البوتات يحتاج إلى وضع الويب.
+Sample searches require no Telegram login or AI key. Exchange rates may use the network.
 
-| الخيار | ما يفعله |
+## Connect Telegram
+
+1. Start Clash Verge or another SOCKS5 proxy reachable from Docker. The default is `host.docker.internal:7897`. Under **Connect Telegram → Clash Verge**, check the mixed or SOCKS port and click **Test & save**.
+2. Click **Open Telegram Web** and allow the local browser tab to open. On your phone, use **Settings → Devices → Link Desktop Device** to scan the QR code. Complete verification in Telegram. Use **Telegram Web → View browser** to return to the Docker browser.
+3. Keep a folder named **Digital** visible in Telegram Web K. Add the channels and stores you want to search. In AccuUp, click **Select sources**, review the list and click **Done**. Use **Refresh** after changing the folder.
+4. Choose a service, time window and search mode. Click **Start Search**. Open **Search details → Store coverage** to inspect menu paths and incomplete scans.
+
+Docker uses a separate browser session from Windows. Telegram Web searches up to four sources concurrently. The alternative **Telegram API** connection requires your own API ID and hash. Interactive bot menus require Telegram Web.
+
+### Search modes
+
+| Mode | Behavior |
 | --- | --- |
-| Ads only | يبحث في الرسائل ضمن المدة المختارة. |
-| Ads + catalogs | يقرأ أسعار الأزرار الظاهرة دون الضغط عليها. |
-| Browse menus | يتنقل في قوائم المتاجر المختارة بعد التأكيد. |
-| Menus + keyboard | يسمح أيضًا بإرسال أسماء أزرار القائمة كرسائل. |
-| Open menu only | يقرأ القائمة التي فتحتها يدويًا في بوت واحد. |
+| Ads only | Search recent messages within the selected window. |
+| Ads + catalogs | Also read visible button prices without clicking. |
+| Browse menus | Navigate inline store menus after confirmation. |
+| Menus + keyboard | Also allow keyboard labels to be sent as messages. |
+| Open menu only | Read the menu you opened manually in one selected bot. |
 
-خيار **Send /start** يرسل الأمر للبوتات المحددة عند التأكيد. أزرار التصفّح قد تغيّر حالة البوت. لا يمكن التراجع عن رسائل أُرسلت بالفعل. افحص مسار البحث من **Search details → Store coverage**. بعض المتاجر أو التطبيقات المصغرة تحتاج إلى مراجعة يدوية. لا تعتمد على لون الزر وحده للتحقق من المخزون.
+Use only authorized sources. Check for personal chats before using **Select all**. Opening chats may mark messages as read. Leave search tabs untouched while the search runs.
 
-### الذكاء الاصطناعي اختياري
+**Send /start** sends the command to each confirmed bot. Menu clicks can change bot state. Stopping a search cannot undo messages already sent. Some stores and Mini Apps require manual review. Verify stock and terms with the seller.
 
-افتح **Settings → AI connection** وأدخل العنوان والموديل والمفتاح ثم اضغط **Save**. لا تضع المفاتيح في ملفات المشروع. لتفعيل تكامل OpenRouter استخدم العنوان `https://openrouter.ai/api/v1/chat/completions` وموديلًا متاحًا لحسابك مثل `openai/gpt-6-luna`. يستخدم JEV موديل `typesafe/jev-1.14` عبر System One عند توفر مفتاح OpenRouter متوافق.
+## Optional AI setup
 
-يرسل توسيع البحث اسم الخدمة إلى مزوّد النموذج. بعد الموافقة على معالجة المحتوى، يراجع JEV مقتطفات العروض الفريدة وقد يتلقى نصوص القوائم وخياراتها. يحاول التطبيق حجب بعض البيانات الشخصية وقد يبقى جزء منها. الطلبات مدفوعة حسب المزوّد، طلب لكل عرض فريد دون حدّ إجمالي، وحتى عشرة طلبات تنقّل لكل بوت. استخدم فقط المحتوى المسموح بمعالجته وبموافقة أصحاب العلاقة. راجع [شروط Telegram](https://core.telegram.org/api/terms) و[سياسة المحتوى](https://telegram.org/tos/content-licensing).
+Open **Settings → AI connection**, enter the endpoint, model and key, then click **Save**. For OpenRouter, use `https://openrouter.ai/api/v1/chat/completions` and a model available to your account, such as `openai/gpt-6-luna`. JEV uses `typesafe/jev-1.14` through System One with a compatible OpenRouter key.
 
-### إدارة الخدمة
+Live alias expansion sends the service name to the configured provider. After confirmation, JEV can process matching excerpts, menu text and eligible button labels. Masking may leave personal details. Allow for one paid request per unique offer with no overall cap, plus up to ten navigation requests per bot. Use only permitted content with appropriate consent. Review the [Telegram API terms](https://core.telegram.org/api/terms) and [content licensing rules](https://telegram.org/tos/content-licensing).
+
+## Manage the service
 
 ~~~sh
 docker compose ps
@@ -58,16 +64,9 @@ docker compose up -d --wait
 docker compose exec -T app cat /tmp/accuup-url
 ~~~
 
-للتحديث شغّل `git pull --ff-only` ثم أعد أمر البناء والتشغيل. يحتفظ `docker compose down` بوحدات التخزين، بينما يحذف `docker compose down -v` الجلسة والإعدادات والمفاتيح المحلية. لإلغاء صلاحية جلسة تيليغرام استخدم **الأجهزة** داخل تيليغرام نفسه.
+To update, run `git pull --ff-only` followed by `docker compose up -d --build --wait`. Retrieve the new dashboard URL.
 
-## English quick start
-
-Run the four commands at the top from a terminal with Git, Docker and a recent Docker Compose v2 or newer. Open the **full private URL** printed by the last command. Run that last command again after each restart. Windows users can double-click **Start-Docker.cmd** to build, start and print the link. For native Windows use [Start.cmd and the optional launcher build](docs/guide.md).
-
-- **Demo** — Select Sample ads, enter ChatGPT Plus, choose 12 hours and start. Expect five unique sample offers. One day returns six. Rates can use the network. Demo mode sends no Telegram messages or AI requests.
-- **Live** — Start your SOCKS5 proxy. Use Connect Telegram → Clash Verge → Test & save. Open Telegram Web and scan the QR in the new tab using Telegram on your phone. Keep the Digital folder visible and pick trusted sources. The Docker browser has its own session. Use View browser to reopen it.
-- **Search** — Enter a service and a lookback window. Choose Ads only for history or Ads + catalogs to read visible button prices. Interactive modes can send messages and callbacks. Review recipients before approving. Use Filters, the warranty tabs and Search details. Click rows for evidence. Stock and prices can change.
-- **AI** — Optional Settings → AI connection. Live alias expansion sends the service name to the configured provider. OpenRouter JEV can process matching excerpts and eligible menus after confirmation. Use only permitted content with appropriate consent. Costs scale with unique offers and menu steps. See the [feature guide](docs/guide.md).
+`docker compose down` preserves volumes. **Running `docker compose down -v` deletes local sessions, settings and encryption keys.** Revoke Telegram access separately under **Settings → Devices** in Telegram.
 
 ### Local deployment and troubleshooting
 
