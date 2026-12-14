@@ -1,0 +1,29 @@
+name: accuup
+services:
+  app:
+    build:
+      context: .
+      target: runtime
+    init: true
+    ports:
+      - "127.0.0.1:17464:17464"
+    environment:
+      ACCUUP_PROXY_HOST: ${ACCUUP_PROXY_HOST:-host.docker.internal}
+    volumes:
+      - data:/data
+      - keys:/keys
+    shm_size: 1gb
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 25s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:17464/health',timeout=3)"]
+      interval: 20s
+      start_period: 8s
+      start_interval: 2s
+      timeout: 5s
+      retries: 3
+volumes:
+  data:
+  keys:

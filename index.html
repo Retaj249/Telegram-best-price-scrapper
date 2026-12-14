@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>AccuUp Price Finder</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="ui.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+  <defs>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.6" cy="10.6" r="7.4"/><path d="m16.2 16.2 5 5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.3"/><path d="M12 6.5V12l3.8 2.3"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m2.5 10.5 18-7c.7-.3 1.1.2 1 1L18.4 20c-.2.9-.8 1.1-1.5.6l-7.1-5.1 7.6-7.8L7 14 2.5 12c-1.2-.5-1.2-1 0-1.5Z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M10 2.5h4l.6 2.4 2.1 1.2 2.4-.6 2 3.4-1.8 1.9v2.4l1.8 1.9-2 3.4-2.4-.6-2.1 1.2-.6 2.4h-4l-.6-2.4-2.1-1.2-2.4.6-2-3.4 1.8-1.9v-2.4L2.9 8.9l2-3.4 2.4.6 2.1-1.2Z"/><circle cx="12" cy="12" r="3.3"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V4m-6 6 6-6 6 6"/></symbol>
+    <symbol id="i-open" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="i-sources" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5-10-5Zm0 5 10 5 10-5M2 17l10 5 10-5"/></symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="13" rx="4"/><path d="M12 7V3H9m0 9v2m6-2v2M2 12v3m20-3v3"/></symbol>
+    <symbol id="i-filters" viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
+    <symbol id="i-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m7.5 12 3 3 6-6"/></symbol>
+    <symbol id="i-report" viewBox="0 0 24 24"><path d="M3 12h5l3-9 4 18 2-9h4"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 10A9 9 0 1 0 20 17M21 4v6h-6"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5l8-3Zm-3.5 9.5 2.5 2.6 4.8-5"/></symbol>
+    <symbol id="i-none" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5l8-3ZM9 12h6"/></symbol>
+    <symbol id="i-unknown" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 0 1 6 0c0 2.5-3 2.5-3 4.3m0 3.4v.1"/></symbol>
+  </defs>
+</svg>
+<header>
+  <div class="wrap bar">
+    <h1><svg class="logo" width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+        <rect width="36" height="36" rx="11" fill="#087960"/>
+        <path d="M6 26 16 8h4.3L30 26h-5l-6.9-13L11 26Z" fill="white"/>
+        <path d="m14 26 4-7.5 4 7.5Z" fill="#85f1c8"/>
+      </svg>AccuUp<span>Price Finder</span></h1>
+    <div class="tools">
+      <button id="account" aria-haspopup="dialog"><svg class="icon"><use href="#i-send"/></svg><span>Connect Telegram</span></button>
+      <button id="preferences" class="iconBtn" title="Settings" aria-label="Settings" aria-haspopup="dialog"><svg class="icon"><use href="#i-settings"/></svg></button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <section class="card search" aria-label="Find offers">
+    <form id="search">
+      <div class="queryBox control">
+        <svg class="icon"><use href="#i-search"/></svg>
+        <input id="query" type="search" dir="auto" required maxlength="150" aria-label="Service name" placeholder="Search for a service" value="ChatGPT Plus" autocomplete="off" list="services">
+        <datalist id="services"><option value="ChatGPT Plus"><option value="Netflix"><option value="Snapchat Plus"><option value="Canva Pro"></datalist>
+      </div>
+      <div class="period control" role="group" aria-label="Published within">
+        <svg class="icon"><use href="#i-clock"/></svg>
+        <label for="span">Last</label>
+        <input type="number" min="1" max="8760" id="span" required value="12" aria-label="Number of hours or days">
+        <div class="selectBox"><select id="unit" aria-label="Time unit"><option value="1">hours</option><option value="24">days</option></select><svg class="icon"><use href="#i-down"/></svg></div>
+      </div>
+      <button class="primary" id="go"><span>Start Search</span><svg class="icon"><use href="#i-arrow"/></svg></button>
+    </form>
+    <div class="options">
+      <button id="count" class="quiet" aria-haspopup="dialog"><svg class="icon"><use href="#i-sources"/></svg><span>Sources</span><svg class="icon"><use href="#i-down"/></svg></button>
+      <div id="deepBox" class="selectBox" hidden>
+        <svg class="icon"><use href="#i-bot"/></svg>
+        <select id="deep" aria-label="Search depth" aria-describedby="deepHint">
+          <option value="off">Ads only</option><option value="read">Ads + catalogs</option>
+          <option value="browse">Browse menus</option><option value="keyboard">Menus + keyboard</option>
+          <option value="manual">Open menu only</option>
+        </select>
+        <svg class="icon"><use href="#i-down"/></svg>
+      </div>
+      <label id="botOptions" hidden><input type="checkbox" id="startBots">Send /start</label>
+      <button class="quiet status" id="reports" hidden aria-haspopup="dialog" title="Search details">
+        <svg class="icon"><use href="#i-report"/></svg><span id="status" role="status"></span><svg class="icon"><use href="#i-more"/></svg>
+      </button>
+    </div>
+    <p id="deepHint" hidden></p>
+    <progress aria-label="Search progress" hidden></progress>
+    <p id="error" role="alert"></p>
+  </section>
+
+  <section class="card list" aria-label="Offers">
+    <div class="listHead">
+      <nav id="tabs" aria-label="Warranty"></nav>
+      <button id="filterBtn" aria-haspopup="dialog" aria-label="Filters"><svg class="icon"><use href="#i-filters"/></svg><span>Filters</span><b hidden></b></button>
+    </div>
+    <div id="applied" hidden></div>
+    <table hidden>
+      <thead><tr>
+        <th class="amount" aria-sort="ascending"><button id="sort" title="Sort by price">Price<svg class="icon"><use href="#i-up"/></svg></button></th>
+        <th class="item">Offer</th><th class="term">Duration</th><th class="warranty">Warranty</th>
+        <th class="source">Source</th><th class="actions"><span class="sr">Actions</span></th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+    <div id="empty">
+      <div class="emptyIcon"><svg class="icon"><use href="#i-search"/></svg></div>
+      <p></p><button class="quiet" id="emptyAction" hidden></button>
+    </div>
+  </section>
+  <footer hidden>
+    <span id="summary"></span>
+    <a href="https://www.exchangerate-api.com/" target="_blank" rel="noreferrer">Rates by ExchangeRate-API</a>
+  </footer>
+  <div id="openNotice" hidden role="status"></div>
+</main>
+
+<dialog id="sources" aria-labelledby="sourceTitle">
+  <div class="dialogHead"><h2 id="sourceTitle">Sources</h2></div>
+  <div class="body">
+    <div class="formRow"><label for="mode">Search in</label>
+      <select id="mode"><option value="sample">Sample ads</option><option value="live">Telegram</option></select>
+    </div>
+    <div id="liveSources" hidden>
+      <div class="queryBox control"><svg class="icon"><use href="#i-search"/></svg><input id="findSource" type="search" placeholder="Find a source" aria-label="Find a source" autocomplete="off"></div>
+      <div id="sourceActions">
+        <button id="selectAll" class="quiet">Select all</button><button id="clear" class="quiet">Clear</button>
+        <button id="refresh" class="quiet"><svg class="icon"><use href="#i-refresh"/></svg>Refresh</button>
+      </div>
+      <div id="channels"></div>
+      <p id="noSources" hidden>No matching sources</p>
+      <p id="sourceHint" class="hint"></p>
+    </div>
+  </div>
+  <div class="dialogFoot"><span id="selection"></span><button class="primary" id="doneSources">Done</button></div>
+</dialog>
+
+<dialog id="filters" aria-labelledby="filterTitle">
+  <div class="dialogHead"><h2 id="filterTitle">Filters</h2></div>
+  <div class="body filters">
+    <label>Max price (USD)<input id="max" type="number" min="0" step="any" placeholder="Any"></label>
+    <label>Currency<select id="currency"></select></label>
+    <label>Duration<select id="term"></select></label>
+    <label>Account<select id="type"></select></label>
+    <label>Warranty<select id="coverage"></select></label>
+    <label>Stock<select id="availability"></select></label>
+    <label>Offer type<select id="origin"></select></label>
+    <label>Product<select id="product"></select></label>
+  </div>
+  <div class="dialogFoot"><button id="resetFilters" class="quiet">Reset</button><button id="doneFilters" class="primary">Done</button></div>
+</dialog>
+
+<dialog id="report" aria-labelledby="reportTitle">
+  <div class="dialogHead"><h2 id="reportTitle">Search details</h2></div>
+  <div class="body">
+    <dl id="stats"></dl>
+    <div id="issues"></div>
+    <div id="stores" hidden><h3>Store coverage</h3><div id="menuReports"></div></div>
+  </div>
+</dialog>
+<dialog id="offer" aria-labelledby="offerTitle">
+  <div class="dialogHead"><h2 id="offerTitle">Offer details</h2></div>
+  <div class="body"><div id="offerInfo"></div><dl id="facts"></dl>
+    <details id="analysis"><summary>JEV analysis</summary><dl id="scores"></dl><p id="notes"></p></details>
+  </div>
+  <div class="dialogFoot"><button id="openOriginal" class="primary">Open in Telegram</button></div>
+</dialog>
+
+<dialog id="config" aria-labelledby="configTitle">
+  <div class="dialogHead"><h2 id="configTitle">Settings</h2></div>
+  <div class="body">
+    <details id="aliases"><summary>AI connection <span id="configured"></span></summary>
+      <p class="hint">Luna expands searches. JEV checks offers with OpenRouter.</p>
+      <form id="settings">
+        <label>Endpoint<input id="endpoint" type="url" required placeholder="https://…/v1/chat/completions"></label>
+        <label>Model<input id="model" required placeholder="Model ID"></label>
+        <label>API key<input id="secret" type="password" autocomplete="off" required></label>
+        <div class="formRow"><button class="primary">Save</button><button type="button" class="quiet danger" id="forget">Remove settings</button></div>
+      </form>
+      <p id="suggestions" role="status"></p>
+    </details>
+    <button class="quiet danger" id="exit">Exit application</button>
+  </div>
+</dialog>
+<dialog id="connection" aria-labelledby="connectionTitle">
+  <div class="dialogHead"><h2 id="connectionTitle">Telegram</h2></div>
+  <div class="body">
+    <div id="webBox">
+      <h3>Telegram Web</h3>
+      <p id="webHint" class="hint"></p>
+      <button type="button" id="openWeb" class="primary">Open Telegram Web <svg class="icon"><use href="#i-open"/></svg></button>
+      <button type="button" id="display" class="primary" hidden>View browser ↗</button>
+      <button type="button" id="closeWeb">Close Web</button>
+    </div>
+    <details id="proxyBox"><summary>Clash Verge · SOCKS5</summary>
+      <div class="formRow"><label for="proxyPort">127.0.0.1</label><input id="proxyPort" type="number" min="1" max="65535" value="7897" aria-label="Clash port"><button type="button" id="probe">Test &amp; save</button></div>
+      <p class="hint" id="proxyResult" role="status"></p>
+    </details>
+    <form id="login">
+      <details id="setup"><summary>Telegram API</summary>
+        <a href="https://my.telegram.org/apps" target="_blank" rel="noreferrer">Get API credentials ↗</a>
+        <label>API ID<input id="api" inputmode="numeric"></label>
+        <label>API hash<input id="hash" type="password" autocomplete="off"></label>
+        <label>Phone<input id="phone" type="tel" placeholder="+962…"></label>
+      </details>
+      <label id="verify"><span></span><input id="value" autocomplete="off"></label>
+      <p id="connected" class="hint">Disconnect to clear the local session.</p>
+      <button class="primary" id="submit"></button><button type="button" class="quiet" id="retry">Start over</button>
+    </form>
+    <p id="message" role="alert"></p>
+  </div>
+</dialog>
+<dialog id="confirmSearch" aria-labelledby="confirmTitle">
+  <div class="dialogHead"><h2 id="confirmTitle">Confirm search</h2></div>
+  <div class="body">
+    <p id="scope"></p>
+    <div id="botPermission" hidden><h3>Bot interactions</h3><ul id="botNames"></ul><p id="botNotice"></p></div>
+    <div id="aiPermission" hidden><h3>AI processing</h3><p id="aiNotice"></p><p id="cost"></p></div>
+  </div>
+  <div class="dialogFoot"><button id="cancelSearch" class="quiet">Cancel</button><button id="approveSearch" class="primary">Confirm &amp; search</button></div>
+</dialog>
+</body>
+</html>
