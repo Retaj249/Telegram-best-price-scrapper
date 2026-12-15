@@ -223,8 +223,11 @@ function renderReport(s){
  $('#menuReports').replaceChildren(...(s.menus||[]).map(m=>{
   const row=el('article','')
   row.append(el('strong',m.name),el('p',m.status))
+  if(m.related)row.append(el('small','Separate API category · '+m.related))
   const detail=[m.pages+' pages',m.actions+' actions',(m.offers??0)+' offers']
   if(m.guided)detail.push('JEV × '+m.guided)
+  if(m.reused)detail.push('Learned route × '+m.reused)
+  if(m.limit)detail.push('AI limit reached')
   if(m.fallback)detail.push('Local fallback')
   row.append(el('small',detail.join(' · ')))
   const route=[m.started?'/start':'',...(m.route||[])].filter(Boolean)
@@ -264,8 +267,6 @@ function render(){
  $('#go').classList.toggle('stop',searching)
  renderReport(s)
  $('footer').hidden=!s.mode
- $('#summary').textContent=s.rows.length+(s.rows.length===1?' unique offer':' unique offers')+
-  (s.duplicates?' · '+s.duplicates+(s.duplicates===1?' duplicate':' duplicates')+' removed':'')
  $('footer a').title=s.fx
  for(const [id,key] of fields){
   const box=$('#'+id),old=box.value
@@ -274,7 +275,7 @@ function render(){
   const opts=['',...values]
   if(JSON.stringify(opts)===box.dataset.values)continue
   box.dataset.values=JSON.stringify(opts)
-  box.replaceChildren(...opts.map(v=>new Option(v||'Any',v)))
+  box.replaceChildren(...opts.map(v=>new Option(v||(id==='availability'?'Exclude sold out':'Any'),v)))
   box.value=values.has(old)?old:''
  }
  results()
@@ -336,7 +337,7 @@ function offerName(r){
  }
  if(r.stock!=null)title=title.replace(/\b\d+\s+stock\b/i,'')
  if(r.availability==='Sold out')title=title.replace(/نفدت الكم[ية]*|sold out|out of stock/gi,'')
- title=title.replace(/\b(?:[0-9]+\s*(?:months?|years?|days?|m|y|d)|monthly|yearly)\b/ig,m=>known(r.term)?'':m)
+ title=title.replace(/\bprice\s*$/i,'').replace(/\b(?:[0-9]+\s*(?:months?|years?|days?|m(?!\s*(?:tokens?|credits?|requests?|calls?)\b)|y|d)|monthly|yearly)\b/ig,m=>known(r.term)?'':m)
    .replace(/\(\s*\)|\[\s*\]/g,'').replace(/[|·•—┊]+/g,' ').replace(/\s+/g,' ').replace(/^[\s\-–:]+|[\s\-–:,/]+$/g,'')
    .replace(/\b[a-z]+\b/g,m=>names[m]||m)
  return title.length>1?title[0].toUpperCase()+title.slice(1):r.excerpt
@@ -354,10 +355,13 @@ function offerDetail(r){
  if(known(r.term))fact(list,'Duration',r.term)
  if(known(r.account))fact(list,'Account',r.account)
  fact(list,'Warranty',r.coverage==='Warranty'?r.warranty:r.coverage)
+ for(const [key,value] of Object.entries(r.attributes||{}))fact(list,key,value)
  fact(list,'Stock',r.stock>0?r.stock+' in stock':r.availability)
+ if(r.stockTime)fact(list,'Bot update',fmtDate(r.stockTime,true))
  if(r.product!=='Service')fact(list,'Product',r.product)
  fact(list,'Source',r.origin+' · '+fmtDate(r.stamp,true))
  fact(list,'Menu',r.route?.join(' → '))
+ if(r.analysisSource)fact(list,'Analysis',r.analysisSource)
  const d=r.decision
  $('#analysis').hidden=!d
  $('#analysis').open=false
@@ -414,6 +418,7 @@ function offerRow(r){
  if(known(r.account)&&!name.textContent.toLowerCase().includes(r.account.toLowerCase()))details.push(r.account)
  if(r.availability==='Sold out')tr.className='sold'
  if(r.stock>0)details.push(r.stock+' in stock')
+ else if(r.origin==='Catalog'&&r.availability!=='Sold out')details.push(r.availability==='In stock'?'In stock':r.availability==='Stale'?'Stock outdated':'Stock unverified')
  if(details.length)item.append(el('small',details.join(' · ')))
  const term=cell('term')
  term.textContent=known(r.term)?r.term:'—'
@@ -495,7 +500,12 @@ function results(){
  if(!state.rows)return
  updateFilters()
  const max=$('#max').value
- const rows=state.rows.filter(r=>fields.every(([id,k])=>!$('#'+id).value||$('#'+id).value===r[k])&&
+ const hiddenSold=$('#availability').value?0:state.rows.filter(r=>r.availability==='Sold out').length
+ const count=state.rows.length-hiddenSold
+ $('#summary').textContent=count+(count===1?' unique offer':' unique offers')+
+  (hiddenSold?' · '+hiddenSold+' sold out hidden':'')+
+  (state.duplicates?' · '+state.duplicates+(state.duplicates===1?' duplicate':' duplicates')+' removed':'')
+ const rows=state.rows.filter(r=>(!hiddenSold||r.availability!=='Sold out')&&fields.every(([id,k])=>!$('#'+id).value||$('#'+id).value===r[k])&&
   (!max||(r.usd!=null&&r.usd<=Number(max))))
  const direction=ascending?1:-1
  rows.sort((a,b)=>Number(a.availability==='Sold out')-Number(b.availability==='Sold out')||
@@ -633,13 +643,13 @@ $('#search').onsubmit=e=>{
  $('#aiPermission').hidden=!authorized
  if(interactive){
   $('#botNames').replaceChildren(...bots.map(k=>el('li',sourceLabel(state.channels[k])+' ('+k+')')))
-  $('#botNotice').textContent='I verified these bots and allow up to 10 menu clicks each.'+
+  $('#botNotice').textContent='I verified these bots and allow up to 20 menu clicks each.'+
    (deep==='keyboard'?' Keyboard labels may be sent as messages.':'')+(startBots?' Send /start to each bot.':'')
  }
  if(authorized){
   $('#aiNotice').textContent='I confirm Telegram permits this use and everyone involved consents to sharing matching excerpts'+
    (interactive?', menu text, button labels and my query':'')+' with JEV via OpenRouter for this search. Text may contain personal details.'
-  $('#cost').textContent='One paid request per unique offer'+(interactive?' + up to '+(10*bots.length)+' menu requests':'')+'.'
+  $('#cost').textContent='Up to two attempts per uncached offer'+(interactive?' + up to '+(10*bots.length)+' menu requests':'')+'.'
  }
  $('#approveSearch').onclick=()=>{confirmDialog.close();startSearch(data)}
  show(confirmDialog)

@@ -17,6 +17,9 @@ BUBBLE='.bubble[data-peer-id][data-mid][data-timestamp]'
 class WebIssue(Exception):
     pass
 
+class MissingSource(WebIssue):
+    pass
+
 def safe_page(url):
     p=urlsplit(url)
     return p.scheme=='https' and p.netloc=='web.telegram.org' and p.path in ('/k','/k/')
@@ -104,6 +107,7 @@ class WebClient:
                     [{outline:'3px solid #40d9ac',outlineOffset:'2px'},
                      {outline:'3px solid transparent',outlineOffset:'2px'}],
                     {duration:4500}) && true""")
+            return viewer
         except BrowserError as exc:
             if viewer.is_closed():
                 raise WebIssue('Offer tab was closed.') from exc
@@ -167,7 +171,7 @@ class WebClient:
                 (r.querySelector('.dialog-title .peer-title,.row-title .peer-title,.peer-title,.dialog-title,.row-title')?.innerText||'').split('\\n')[0].trim()
             ])""")
             for peer,name in items:
-                if not re.fullmatch(r'-?[1-9]\d{0,16}',peer) or not name:
+                if not re.fullmatch(r'-?[1-9]\d{0,16}',peer) or (not name and target!=peer):
                     continue
                 if target==peer:
                     row=panel.locator(f'.chatlist-chat[data-peer-id="{peer}"]:not([data-sponsored="true"])')
@@ -182,11 +186,14 @@ class WebClient:
                 return e.scrollTop+e.clientHeight>=e.scrollHeight-3
             }""")
             stable=stable+1 if end and len(found)==before else 0
+            if target and stable<4 and end:
+                await asyncio.sleep(.45)
+                continue
             if stable>=2:
                 break
             await asyncio.sleep(.38)
         if target:
-            raise WebIssue('Selected source is no longer visible in Digital.')
+            raise MissingSource('Selected source is no longer visible in Digital.')
         if not found or stable<2:
             raise WebIssue('Digital list did not finish loading. Refresh and retry.')
         return found

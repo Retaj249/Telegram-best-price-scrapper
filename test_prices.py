@@ -3,6 +3,52 @@ from extract import parse, matcher
 import jev
 
 class PriceTests(unittest.TestCase):
+    def test_numbered_menus(self):
+        import catalog
+        self.assertTrue(catalog.section_candidate('Creative Suite (8)',True))
+        self.assertFalse(catalog.section_candidate('Wallet (8)',True))
+        self.assertFalse(catalog.section_candidate('ChatGPT — 1.99 [3]',True))
+        self.assertEqual(catalog.navigation('API Claude (6)','Claude API'),'service')
+        self.assertIsNone(catalog.navigation('API Claude (6)','Claude|API Claude'))
+        m=matcher('Adobe')
+        line,=catalog.lines_for('', ['Adobe Express 12M — 0.75 [28]'],m)
+        r,=parse(line,m)
+        self.assertEqual((r['amount'],r['stock']),(.75,28))
+        m=matcher('Claude API')
+        labels=['100$ API Claude 30days — 2.16','API CLAUDE - 500M Token - 6day — 18.75 — نفدت الكمية']
+        a,b=[r for line in catalog.lines_for('',labels,m) for r in parse(line,m)]
+        self.assertEqual((a['amount'],a['currency'],a['term']),(2.16,'UNSPECIFIED','30days'))
+        self.assertEqual((b['term'],b['availability']),('6day','Sold out'))
+
+    def test_inventory_formats(self):
+        from extract import availability
+        for label,n in [('0 left',0),('0 in stock',0),('5 in stock',5),('متبقي: 2',2),
+                        ('available: 30 accounts',30),('نفدت الك',0),('نفدت',0),('only 3 remaining',3)]:
+            self.assertEqual(availability('plan — '+label)[1],n,label)
+        self.assertNotEqual(availability('not sold out')[0],'Sold out')
+        r,=parse('Cloud Pro 2 devices own email 1 month 24h warranty $5',matcher('cloud'))
+        self.assertEqual(r['attributes']['Activation'],'own email')
+        self.assertEqual(r['attributes']['Warranty period'],'24h')
+
+    def test_stock_updates(self):
+        from catalog import StockNotices
+        for reply in ['Товар Cloud Pro (Verified) закончился','Cloud Pro (Verified) is sold out',
+                      'نفد مخزون المنتج Cloud Pro (Verified)','Cloud Pro (Verified) غير متوفر',
+                      'Stok habis: Cloud Pro (Verified)','Cloud Pro (Verified) — hết hàng',
+                      'Agotado: Cloud Pro (Verified)','Product: Cloud Pro (Verified)\nStock: 0']:
+            with self.subTest(reply=reply):
+                r=next(parse('Cloud Pro (Verified) | 39 $',matcher('Cloud')))
+                r.update(bot=True,link='shop1',stamp=10)
+                rows=[r,dict(r,link='shop2'),dict(r,excerpt='cloud ultra x20 (verified) | 330 $')]
+                notices=StockNotices()
+                notices.read(reply,12)
+                self.assertTrue(notices.apply(rows,'shop1'))
+                self.assertEqual([x['availability'] for x in rows],['Sold out','Unverified','Unverified'])
+                notices.read('Cloud Pro (Verified) back in stock',13)
+                notices.read(reply,11)
+                self.assertTrue(notices.apply(rows,'shop1'))
+                self.assertEqual(r['availability'],'In stock')
+
     def test_live_formats(self):
         import catalog
         for name,q in [('CHAT GPT (18)','GPT Plus'),('Capcut Pro (34)','capcut pro')]:

@@ -22,7 +22,12 @@ def compact(s):
     return re.sub(r'[^\w+]|_', '',clean(s))
 
 def matcher(query):
-    keys = [compact(q) for q in query.split('|') if compact(q)]
+    aliases=query.split('|')
+    for alias in aliases.copy():
+        parts=clean(alias).split()
+        if len(parts)>1 and 'api' in (parts[0],parts[-1]):
+            aliases.append(' '.join(parts[1:]+['api'] if parts[0]=='api' else ['api']+parts[:-1]))
+    keys = [compact(q) for q in aliases if compact(q)]
     if not keys:
         raise ValueError('Enter a service name')
     if set(keys).intersection(map(compact,services[-1].split('|'))):
@@ -46,7 +51,7 @@ currency.update({k:re.compile(k) for k in codes})
 unit = r'(?<![^\W\d_])(?:'+'|'.join(x.pattern for x in currency.values())+r')(?![^\W\d_])'
 amount = r'(?<![\d.,])\d{1,9}(?:[.,]\d{1,3})*(?!\d)'
 price = re.compile(fr'({amount})\s*({unit})|({unit})\s*({amount})')
-duration = re.compile(r'\b(?:\d+\s*(?:months?|mos?|m|years?|yrs?|y|days?|d|weeks?|w|اشهر|شهور|شهر|ايام|يوم|سنة|سنوات|اسابيع|месяц(?:а|ев)?|мес|дней|дня|год[а]?|лет|meses|mois|ay)|شهري[ا]?|شهرين|شهر|سنه|سنة|سنوي[ا]?|اسبوع|monthly|annual(?:ly)?|yearly|lifetime|месяц|год|навсегда|mensual|anual)\b')
+duration = re.compile(r'\b(?:\d+\s*(?:months?|mos?|m(?!\s*(?:tokens?|credits?|requests?|calls?)\b)|years?|yrs?|y|days?|d|weeks?|w|اشهر|شهور|شهر|ايام|يوم|سنة|سنوات|اسابيع|месяц(?:а|ев)?|мес|дней|дня|год[а]?|лет|meses|mois|ay)|شهري[ا]?|شهرين|شهر|سنه|سنة|سنوي[ا]?|اسبوع|monthly|annual(?:ly)?|yearly|lifetime|месяц|год|навсегда|mensual|anual)\b')
 negative = r'بدون\s*(?:اي\s*)?ضمان|بلا ضمان|غير مضمون|لا يوجد ضمان|لا ضمان|ضمان\s*[:\-]?\s*(?:لا يوجد|لا\b|بدون)|no\s*(?:warranty|guarantee)|without (?:a )?(?:warranty|guarantee)|(?:warranty|guarantee)\s*[:\-]?\s*(?:none|no\b|not included)|без гарантии|нет гарантии|гарантии нет|sin garantia|sans garantie'
 positive = r'ضمان|مضمون|warranty|guarantee|гаранти\w*|garantia|garantie'
 types = {'Shared':'shared|مشترك|общий|compartida','Family':'family|عائلي|семейн','Private':'private|personal|خاص|شخصي|личн|individual','Your account':'your account|حسابك|на ваш','Profile':'profile|بروفايل|профиль','Full account':'full account|حساب كامل|полный аккаунт'}
@@ -117,13 +122,23 @@ def role(line,p):
         return 'usage'
     return 'candidate'
 
+SOLD=(r'نفدت(?: ال(?:ك(?:م(?:ي)?)?)?)?[… .]*$|نفدت الكم(?:ية|ي?[… .]*$)|نف[دذ](?:ت)? (?:كمية|الكمية|المخزون|مخزون|المنتج)|غير متو[اف]+ر(?: حاليا)?|'
+      r'out of stock|sold out|no stock|stock depleted|закончился|закончилась|закончились|нет в наличии|распродано|'
+      r'หมดสต็อก|hết hàng|het hang|stok habis|habis terjual|agotado|sin stock|esgotado|rupture de stock|售罄|已售完|缺货')
+RESTOCK=r'متوفر مجددا|عاد للمخزون|عاد للتوفر|back in stock|restocked|снова в наличии|есть в наличии|kembali tersedia|còn hàng|disponible de nuevo|补货完成'
+
+QUANTITY=r'(?:\d+\s+(?:in stock|stock|left|available|pcs? left|remaining)\b|(?:current stock|total stock|stock|available(?: stock)?|المخزون|المتوفر|متبقي|остаток|в наличии|stok)\s*[:=]\s*\d+\b)'
+NEGATED=r'\b(?:not|never|no longer)\s+(?:sold out|out of stock)\b'
 def availability(text):
-    if re.search(r'نفدت الكم(?:ية|ي?[… .]*$)|نفذ المخزون|out of stock|sold out|закончился|нет в наличии',text):
+    if re.search(NEGATED,text):
+        return 'Unverified',None
+    if re.search(SOLD,text) or re.search(r'\b(?:not available|нет на складе|nicht verfügbar|indisponible)\b',text):
         return 'Sold out',0
-    m=re.search(r'\b(\d+)\s+stock\b',text)
+    m=re.search(r'(?<![\w.,$])'+QUANTITY,text)
     if m:
-        return ('In stock' if int(m[1]) else 'Sold out'),int(m[1])
-    return 'Unverified',None
+        n=int(re.search(r'\d+',m[0])[0])
+        return ('In stock' if n else 'Sold out'),n
+    return ('In stock',None) if re.search(RESTOCK,text) else ('Unverified',None)
 
 def parse(body,match):
     lines = [prepare(x.strip()) for x in body[:10000].splitlines() if x.strip()]
@@ -203,8 +218,33 @@ def parse(body,match):
             uncertain=ambiguous or (is_api and role(line,p)!='sale')
             candidates=prices if ambiguous else [p]
             for row in make_offer(context,candidates,uncertain,is_api):
-                row['availability'],row['stock']=availability('out of stock' if sold else context)
+                evidence=context
+                if i+1<len(lines) and re.match(r'^[\W_]*'+QUANTITY,lines[i+1]) and not price.search(lines[i+1]):
+                    evidence+=' '+lines[i+1]
+                row['availability'],row['stock']=availability('out of stock' if sold else evidence)
+                row['attributes']=attributes(context)
                 yield row
+
+def attributes(text):
+    fields={}
+    patterns={
+        'Activation':r'\b(?:own email|your email|your own email|seller email|cdk|activation link|على ايميلك|بريدك|на вашу почту)\b',
+        'Role':r'\b(?:owner|admin|member|seat|slot|مالك|عضو)\b',
+        'Devices':r'\b\d+(?:\s*(?:-|to)\s*\d+)?\s*(?:devices?|اجهزة|устройств\w*)\b',
+        'Warranty period':r'\b\d+\s*(?:hours?|days?|months?|[hdm]|ساعة|ايام|дней)\s*(?=warranty|guarantee|ضمان|гарант)',
+        'Quota':r'\b\d+(?:[.,]\d+)?\s*[kmb]?\s*(?:tokens?|credits?|requests?)\b',
+        'Minimum order':r'\b(?:moq|minimum order|الحد الادني)\s*[:=]?\s*\d+',
+        'Region':r'\b(?:region|country|المنطقة)\s*:\s*\w+',
+        'Delivery':r'\b(?:fresh account|existing account|new account|حساب جديد)\b',
+        'Discount':r'(?:save|discount|خصم|скидка)\s*[:=]?\s*[$€₽]?\s*\d+(?:[.,]\d+)?%?'}
+    for field,pattern in patterns.items():
+        m=re.search(pattern,text)
+        if m:
+            fields[field]=m[0].strip()
+    face=re.search(r'(\d+(?:[.,]\d+)?\s*\$|\$\s*\d+(?:[.,]\d+)?)\s+api\b',text)
+    if face and 'unspecifiedcurrency' in text[face.end():]:
+        fields['API balance']=face[1]
+    return fields
 
 def make_offer(context,candidates,uncertain,is_api):
         options=[]

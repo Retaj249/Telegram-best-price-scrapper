@@ -52,7 +52,7 @@ Use only authorized sources. Check for personal chats before using **Select all*
 
 Open **Settings → AI connection**, enter the endpoint, model and key, then click **Save**. For OpenRouter, use `https://openrouter.ai/api/v1/chat/completions` and a model available to your account, such as `openai/gpt-6-luna`. JEV uses `typesafe/jev-1.14` through System One with a compatible OpenRouter key.
 
-Live alias expansion sends the service name to the configured provider. After confirmation, JEV can process matching excerpts, menu text and eligible button labels. Masking may leave personal details. Allow for one paid request per unique offer with no overall cap, plus up to ten navigation requests per bot. Use only permitted content with appropriate consent. Review the [Telegram API terms](https://core.telegram.org/api/terms) and [content licensing rules](https://telegram.org/tos/content-licensing).
+Live alias expansion sends the service name to the configured provider. After confirmation, JEV can process matching excerpts, menu text and eligible button labels. Masking may leave personal details. Allow for up to two attempts per uncached offer with no overall cap, plus up to ten navigation requests per bot. Use only permitted content with appropriate consent. Review the [Telegram API terms](https://core.telegram.org/api/terms) and [content licensing rules](https://telegram.org/tos/content-licensing).
 
 ## Manage the service
 
@@ -80,7 +80,7 @@ To update, run `git pull --ff-only` followed by `docker compose up -d --build --
 
 The only published port is `127.0.0.1:17464`. The Windows app uses port 17462. Do not expose the container or its internal display service to untrusted networks. The Chromium display is served through a same-origin, single-use WebSocket ticket. No separate VNC port is published.
 
-Compose runs as UID 10001. The data volume holds the browser profile and encrypted API settings. The keys volume holds the Fernet key. Protect both volumes and Docker access. Anyone with Docker administration rights can access both. The browser profile itself is sensitive and is not encrypted by Fernet. Windows DPAPI credentials are separate and are not imported. Search results live in memory. Never commit your keys, login links, Telegram sessions or data backups.
+Compose runs as UID 10001. The data volume holds the browser profile and encrypted API settings. The keys volume holds the Fernet key. Protect both volumes and Docker access. Anyone with Docker administration rights can access both. The browser profile itself is sensitive and is not encrypted by Fernet. Windows DPAPI credentials are separate and are not imported. Search results live in memory. Encrypted JEV answers and successful menu choices are stored in finder.sqlite3 for reuse. See the [cache and verification guide](docs/guide.md#cache-and-verification). Never commit your keys, login links, Telegram sessions or data backups.
 
 ### Test the Linux image
 

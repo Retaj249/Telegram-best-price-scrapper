@@ -6,6 +6,13 @@ import app
 from extract import parse,matcher
 
 class Checks(unittest.TestCase):
+    def test_stock_survives_menu_replacement(self):
+        with patch.dict(app.stock_history,{},clear=True):
+            app.web_stock('1',10000,1).read('Cloud Pro sold out',9990)
+            self.assertIn('cloudpro',app.web_stock('1',10010,1).events)
+            self.assertFalse(app.web_stock('2',10010,1).events)
+            self.assertFalse(app.web_stock('1',14000,1).events)
+
     def test_display_ticket(self):
         import desktop
         with patch.dict(desktop.tickets,{},clear=True):
@@ -52,6 +59,52 @@ class Checks(unittest.TestCase):
         self.assertFalse(list(parse('Purchase confirmed\nDemo 1M\nPrice: $12',matcher('Demo'))))
         plans=list(parse('Demo\nAvailable plans\n1 month\n$2\nPro 3 months\n$4',matcher('Demo')))
         self.assertEqual([r['term'] for r in plans],['1 month','3 months'])
+
+    def test_store_scope(self):
+        with patch.dict(app.state,rows=[],duplicates=0):
+            seen={}
+            def add(body,link,t,bot=False):
+                app.add(body,'Store',link,t,seen,20,1,matcher('capcut pro'),bot)
+            for link in ['https://t.me/a/1','https://t.me/b/1','https://t.me/b/2']:
+                add('CapCut Pro $9',link,5)
+            self.assertEqual(len(app.state['rows']),2)
+            add('+20 accounts added for CapCut Pro 6M Individual (FW)\nPrice: $9.00\nAvailable: 30 accounts','shop',7,True)
+            self.assertEqual(app.state['rows'][-1]['stock'],30)
+            add('CapCut Pro 6M Individual (FW) - $9.00 (Stock: 28)','shop',8,True)
+            self.assertEqual(len(app.state['rows']),3)
+            self.assertEqual(app.state['rows'][-1]['stock'],28)
+
+    def test_parallel_cache(self):
+        import storage, tempfile
+        from pathlib import Path
+        async def check():
+            active=peak=calls=0
+            async def request(session,config,payload):
+                nonlocal active,peak,calls
+                active+=1
+                calls+=1
+                peak=max(peak,active)
+                await asyncio.sleep(.03)
+                active-=1
+                if '$7' in payload['state']:
+                    raise ValueError()
+                return {k:dict(choice=v,confidence=.95) for k,v in
+                        dict(coverage='full',term='m1',account='unknown',intent='sale',selling='p0').items()}
+            def batch():
+                return [dict(next(parse('Test $'+str(i),matcher('test'))),usd=i) for i in range(4,9)]
+            cfg=dict(endpoint='https://openrouter.ai/api/v1/chat/completions',key='sk-or-fake')
+            with patch.object(app.luna,'settings',return_value=cfg),patch.object(app.jev,'request',request):
+                rows=batch()
+                await app.jev.classify(None,rows,lambda n:None)
+                self.assertEqual((peak,calls),(3,5))
+                self.assertEqual(rows[3]['analysisSource'],'Local fallback')
+                again=batch()
+                await app.jev.classify(None,again,lambda n:None)
+                self.assertEqual(calls,6)
+                self.assertEqual(sum(r['analysisSource']=='Cache' for r in again),4)
+                self.assertNotIn(b'confidence',(storage.home/'finder.sqlite3').read_bytes())
+        with tempfile.TemporaryDirectory() as d,patch.object(storage,'home',Path(d)):
+            asyncio.run(check())
 
     def test_restock(self):
         with patch.dict(app.state,rows=[],duplicates=0):
@@ -273,6 +326,25 @@ async def browser():
         assert '/start' in await page.inner_text('#botNotice')
         await page.click('#cancelSearch')
         assert app.state['selected']==[]
+        def product(uid,title):
+            row=dict(app.state['rows'][0])
+            row.update(uid=uid,excerpt=title,link='https://web.telegram.org/k/#5',
+                       bot=True,origin='Catalog',availability='Unverified',stock=None)
+            return row
+        rows=[product('pro','claude pro (verified) | 39 $'),product('ultra','claude ultra x20 (verified) | 330 $')]
+        notices=app.catalog.StockNotices()
+        notices.read('Товар Claude PRO (Verified) закончился',time.time())
+        notices.apply(rows,rows[0]['link'])
+        app.state.update(rows=rows)
+        await page.reload()
+        await page.wait_for_selector('tbody tr')
+        assert await page.locator('tbody tr').count()==1
+        assert 'ultra' in (await page.inner_text('tbody')).lower()
+        await page.click('#filterBtn')
+        await page.select_option('#availability','Sold out')
+        await page.click('#doneFilters')
+        assert await page.locator('tr.sold').count()==1
+        assert 'claude pro' in (await page.inner_text('tbody')).lower()
         for width in (320,390,768,1366):
             await page.set_viewport_size(dict(width=width,height=800))
             assert await page.evaluate('document.documentElement.scrollWidth<=innerWidth')

@@ -154,6 +154,18 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(WebIssue):
             await catalog.snapshot(self.web,'23')
 
+    async def test_long_menu(self):
+        choices=[(2,'suggested',None,dict(label=f'Group {i}',mid='7')) for i in range(38)]
+        async def guide(query,heading,labels):
+            return labels.index('Group 37') if 'Group 37' in labels else -1
+        report={}
+        self.assertEqual(await catalog.advise(guide,'test','',choices,report),37)
+        self.assertEqual(report['guided'],4)
+        def key(items):
+            return catalog.route_key('1','test','browse',items)
+        self.assertEqual(key(choices),key(reversed(choices)))
+        self.assertNotEqual(key(choices),key(choices[:-1]))
+
     async def test_safe_labels(self):
         self.assertEqual(catalog.language_choice({'русский','english','العربية'},'شات'),'العربية')
         self.assertIsNone(catalog.language_choice({'english','Pay'},'GPT'))

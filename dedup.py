@@ -18,8 +18,11 @@ def normalize_period(m):
 
 def identity(body,row,match):
     text=clean(row['excerpt'])
+    text=re.sub(r'^\W*\+?\d+\s+(?:accounts?|codes?) added for\s*','',text)
+    text=re.sub(r'\b(?:price|السعر|цена)\s*:\s*(?=[$€₽£\d])','',text)
     text=re.sub(r'\b(?:added|current stock|them)\s*:\s*\+?[\d,.]+','',text)
     text=re.sub(r'\b\d+\s+(?:accounts?|in stock|items?)\b','',text)
+    text=re.sub(r'\b(?:current stock|available|stock|остаток|المخزون)\s*[:=]\s*\d+\b','',text)
     text=re.sub(full,'fullwarranty',text)
     text=price.sub(lambda p: ' amount ' if p[0]==row.get('price_text') else p[0],text)
     text=duration.sub(normalize_period,text)
@@ -34,6 +37,9 @@ def identity(body,row,match):
 
 def keep_newest(seen,rows,body,row,match):
     key=identity(body,row,match)
+    link=row.get('link') or ''
+    source=link if row.get('bot') else link.rpartition('/')[0]
+    key=(source or row.get('channel'),key)
     previous=seen.get(key)
     if previous:
         if previous['stamp']>=row['stamp']:

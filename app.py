@@ -10,7 +10,7 @@ import luna
 import jev
 import clash
 import catalog
-from telegram_web import WebClient, WebIssue, BrowserError
+from telegram_web import WebClient, WebIssue, MissingSource, BrowserError, message_link
 from dedup import keep_newest
 
 root=Path(__file__).parent
@@ -125,11 +125,16 @@ def add(body,name,link,stamp,seen,now,hours,match,bot=False,menu=None):
     if not recent(stamp,now,hours):
         return
     for row in parse(body,match):
+        if (menu is not None and 'api' in catalog.words(row['excerpt']).split()
+                and not {'api','tokens','token','credits','رصيد'}.intersection(catalog.words(state.get('query','')).split())):
+            continue
         for option in row['options']:
             rate=rates.get(option['currency'])
             option['usd']=option['amount']/rate if rate else None
         row.update(channel=name,link=link,stamp=stamp,usd=None if row['uncertain'] else row['options'][0]['usd'],bot=bot)
         row.update(origin='Catalog' if menu is not None else 'Ad',route=menu or [])
+        if row['availability']=='In stock' and now-stamp>86400:
+            row.update(availability='Stale',stock=None,stockTime=stamp)
         row.update(uid=secrets.token_hex(12))
         jev.normalize(row)
         if not keep_newest(seen,state['rows'],body,row,match):
@@ -195,10 +200,12 @@ async def search(query,hours,demo,selected,deep='off',start=False,guided=False):
             state.update(progress=i)
             await asyncio.sleep(.045)
     elif state['transport']=='web':
-        async def visit(worker,peer):
+        retry=[]
+        async def visit(worker,peer,final=False):
             name=sources[peer]
             state.update(status='Telegram Web · '+name)
             captured=set()
+            notices=web_stock(peer,now,hours) if peer.isdigit() else catalog.StockNotices()
             def menu_buttons(body,labels,link,stamp):
                 for line in catalog.lines_for(body,labels,match,include_text=False):
                     captured.add((line,stamp))
@@ -206,7 +213,17 @@ async def search(query,hours,demo,selected,deep='off',start=False,guided=False):
             if deep!='manual':
                 try:
                     async for body,link,stamp in worker.read(peer,now-hours*3600,menu_buttons if deep!='off' else None):
+                        if peer.isdigit():
+                            notices.read(body,stamp)
                         add(body,name,link,stamp,seen,now,hours,match,int(peer)>0)
+                except MissingSource as exc:
+                    # No menu or message action has occurred yet. Retry only discovery failures.
+                    if not final:
+                        retry.append(peer)
+                    else:
+                        state['skipped']+=1
+                        state['partial'].append(name+' · '+str(exc))
+                    return
                 except (WebIssue,BrowserError) as exc:
                     state['skipped']+=1
                     state['partial'].append(name+' · '+(str(exc) if isinstance(exc,WebIssue) else 'Telegram Web did not respond'))
@@ -221,16 +238,23 @@ async def search(query,hours,demo,selected,deep='off',start=False,guided=False):
                 try:
                     async def guide(q,heading,labels):
                         return await jev.navigate(luna_path,q,heading,labels)
-                    await catalog.inspect_store(worker,peer,query,match,now-hours*3600,deep,report,emit,start,guide if guided else None)
+                    await catalog.inspect_store(worker,peer,query,match,now-hours*3600,deep,report,emit,start,guide if guided else None,notices,learn=True)
                 except (WebIssue,BrowserError) as exc:
                     report['status']=str(exc) if isinstance(exc,WebIssue) else 'Menu unavailable · try manual'
                     state['partial'].append(name+' · '+report['status'])
                 report['offers']=sum(r['origin']=='Catalog' and r['channel']==name for r in state['rows'])
+            if peer.isdigit():
+                notices.apply(state['rows'],message_link(peer,0))
         await parallel(selected,visit)
+        state['progress']-=len(retry)
+        for peer in retry:
+            await visit(browser,peer,final=True)
+            state['progress']+=1
     else:
         for i,k in enumerate(selected,1):
             c=sources[k]
             bot=k.startswith('bot-')
+            notices=catalog.StockNotices()
             name=utils.get_display_name(c) if bot else c.title
             state.update(status='Searching '+name)
             try:
@@ -245,12 +269,80 @@ async def search(query,hours,demo,selected,deep='off',start=False,guided=False):
                             break
                         if msg.raw_text and not (msg.noforwards or msg.ttl_period or msg.restriction_reason or getattr(msg,'out',False)):
                             link=f'https://t.me/{path}' if bot else f'https://t.me/{path}/{msg.id}'
+                            if bot:
+                                notices.read(msg.raw_text,stamp)
                             add(msg.raw_text,name,link,stamp,seen,now,hours,match,bot)
+                    if bot:
+                        notices.apply(state['rows'],f'https://t.me/{path}')
             except (errors.ChannelPrivateError,errors.ChannelInvalidError,errors.ChatAdminRequiredError):
                 state['skipped']+=1
             state.update(progress=i)
             await asyncio.sleep(1)
     state.update(status='Partial results' if state.get('partial') else 'Search complete')
+
+async def review_search(args):
+    # Start checking offers while the remaining sources are loading.
+    finished=asyncio.Event()
+    async def collect():
+        try:
+            await search(*args)
+        finally:
+            finished.set()
+    async def review():
+        while True:
+            complete=finished.is_set()
+            rows=[]
+            for r in state['rows']:
+                if 'analysisSource' in r:
+                    continue
+                if (not r['uncertain'] and r.get('product')=='Service' and r.get('group') in ('With','Without')
+                        and r.get('term','Unspecified')!='Unspecified' and r.get('account','Unspecified')!='Unspecified'
+                        and r.get('usd') is not None and len(r['options'])==1 and not r.get('from_price')
+                        and r.get('availability')=='In stock'):
+                    r['analysisSource']='Local'
+                else:
+                    rows.append(r)
+            if rows:
+                rows.sort(key=lambda r:not r['uncertain'])
+                try:
+                    def progress(n):
+                        if finished.is_set():
+                            state['status']=f'JEV · {n}/{len(rows)}'
+                    await jev.classify(luna_path,rows,progress)
+                except Exception:
+                    for r in rows:
+                        r.setdefault('analysisSource','Local fallback')
+                for r in rows:
+                    r.setdefault('analysisSource','JEV')
+            if complete:
+                return
+            try:
+                await asyncio.wait_for(finished.wait(),.4)
+            except TimeoutError:
+                pass
+    task=asyncio.create_task(review())
+    try:
+        await collect()
+        await task
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task,return_exceptions=True)
+    rows=state['rows']
+    if rows:
+        cached=sum(r.get('analysisSource')=='Cache' for r in rows)
+        failed=sum(r.get('analysisSource')=='Local fallback' for r in rows)
+        if state['status'].startswith('JEV ·'):
+            state['status']='Partial results' if state.get('partial') else 'Search complete'
+        local=sum(r.get('analysisSource')=='Local' for r in rows)
+        state['status']+=f' · JEV {len(rows)-failed-local-cached} live'
+        if local:
+            state['status']+=f' · {local} local'
+        if cached:
+            state['status']+=f' · {cached} cached'
+        if failed:
+            state['status']+=f' · {failed} local extraction fallback'
+
 
 async def run(action,d):
     global phone,wait_until
@@ -270,6 +362,7 @@ async def run(action,d):
             else:
                 raise WebIssue('Finish sign-in in Edge and click Open Telegram Web again.')
         elif action=='web-close' and state['transport']=='web':
+            stock_history.clear()
             await browser.close()
             sources.clear()
             state.update(stage='setup',transport='api',channels={},selected=[],rows=[],partial=[],menus=[],status='Web window closed · session retained',mode='')
@@ -374,20 +467,11 @@ async def run(action,d):
                 except Exception:
                     state.update(expansion='Luna unavailable · local aliases used')
                 state.update(status='Checking rates…')
-            await search(query,hours,demo,selected,deep,start,guided)
-            if authorized and state['rows']:
-                rows=sorted(state['rows'],key=lambda r:not r.get('uncertain'))
-                total=len(rows)
-                summary=state['status']
-                def progress(i):
-                    state.update(status=f'JEV · {i}/{total}')
-                progress(0)
-                try:
-                    await jev.classify(luna_path,rows,progress)
-                    state.update(status=f'{summary} · JEV {total}/{total}')
-                except Exception:
-                    done=sum('decision' in r for r in rows)
-                    state.update(status=f'{summary} · JEV {done}/{total} · remaining offers use local extraction')
+            args=(query,hours,demo,selected,deep,start,guided)
+            if authorized:
+                await review_search(args)
+            else:
+                await search(*args)
     except asyncio.CancelledError:
         if action=='web-open':
             await browser.close()
@@ -409,6 +493,35 @@ async def run(action,d):
     finally:
         state['busy']=False
         state['action']=''
+
+watchers={}
+stock_history={}
+
+def web_stock(peer,now,hours):
+    # Telegram sometimes replaces the stock reply with the catalog on Back.
+    notices=stock_history.setdefault(peer,catalog.StockNotices())
+    notices.events={k:v for k,v in notices.events.items() if recent(v[0],now,hours)}
+    return notices
+
+async def observe_stock(page,link,rows,hours):
+    """Follow only the opened bot's visible replies, without pressing buttons."""
+    worker=WebClient(None)
+    worker.page=page
+    peer=link.split('#')[-1]
+    notices=web_stock(peer,time.time(),hours)
+    for _ in range(45):
+        await asyncio.sleep(2)
+        if page.is_closed() or state['rows'] is not rows:
+            return
+        try:
+            data=await catalog.snapshot(worker,peer)
+        except (WebIssue,BrowserError):
+            return
+        for item in data['list']:
+            if recent(item['stamp'],time.time(),hours):
+                notices.read(item['text'],item['stamp'])
+        if notices.apply(rows,link):
+            state['revision']+=1
 
 async def handler(req):
     global job
@@ -438,7 +551,12 @@ async def handler(req):
             return web.json_response({'error':'Telegram is busy. Try again shortly.'},status=409,headers=headers)
         try:
             async with lock:
-                await asyncio.wait_for(browser.show_offer(row['link'],state['proxyPort']),timeout=36)
+                viewer=await asyncio.wait_for(browser.show_offer(row['link'],state['proxyPort']),timeout=36)
+                link=row['link']
+                if row.get('bot') and link.startswith('https://web.telegram.org/k/#') and link.split('#')[-1].isdigit():
+                    if link in watchers:
+                        watchers[link].cancel()
+                    watchers[link]=asyncio.create_task(observe_stock(viewer,link,state['rows'],state['hours']))
             return web.json_response({'ok':True},headers=headers)
         except (WebIssue,BrowserError,asyncio.TimeoutError) as exc:
             reason=str(exc) if isinstance(exc,WebIssue) else 'Cannot open Telegram Web. Check Clash and try again.'
@@ -484,6 +602,9 @@ async def start(app):
         job=asyncio.create_task(run('restore',{}))
 
 async def close(app):
+    for watcher in watchers.values():
+        watcher.cancel()
+    await asyncio.gather(*watchers.values(),return_exceptions=True)
     if job and not job.done():
         job.cancel()
         await job

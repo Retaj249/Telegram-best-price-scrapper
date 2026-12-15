@@ -3,8 +3,9 @@ import asyncio
 import re
 import time
 from functools import lru_cache
+from storage import cache
 
-from extract import clean, compact, price, matcher, duration
+from extract import clean, compact, price, matcher, duration, SOLD, RESTOCK, availability, QUANTITY, NEGATED
 from telegram_web import HISTORY, BUBBLE, WebIssue, message_link
 
 BUTTON='.reply-markup-button'
@@ -45,14 +46,32 @@ def language_choice(labels,query):
     preferred=('العربية','عربي','ar') if re.search('[ء-ي]',query) else ('русский','ru') if re.search('[а-я]',clean(query)) else ()
     return next((x for x in (*preferred,'english','en',*LANGUAGES) if x in labels),None)
 
-def section_candidate(label):
+def section_candidate(label,grouped=False):
     value=clean(label)
     if (len(value)>65 or DANGER.search(value) or UNSAFE.search(value) or price.search(value)
         or duration.search(value) or re.search(r'[!?؟%$=<>]',value)):
         return False
     heading=words(re.sub(r'\s*[\[(]\d+[\])]\s*$','',value))
     return bool(heading and len(heading.split())<=6 and not re.search(r'\d',heading)
-                and (SECTION.search(heading) or re.match(r'^[📁📂🗂📚]',value)))
+                and (SECTION.search(heading) or re.match(r'^[📁📂🗂📚]',value)
+                     or (grouped and counted(label))))
+
+def counted(label):
+    return bool(re.search(r'[\[(]\s*\d+\s*[\])]\s*$',clean(label)))
+
+def api_section(label,query):
+    """Keep API categories separate even if an expanded alias contains API."""
+    base=words(query.split('|')[0])
+    name=words(re.sub(r'[\[(]\d+[\])]\s*$','',clean(label)))
+    def parts(value):
+        return sorted(x for x in value.split() if x not in ('plans','products','قسم'))
+    if 'api' not in name.split() or not counted(label) and re.search(r'\d',name):
+        return None
+    if parts(name)==parts(base):
+        return 'service'
+    if 'api' not in base.split() and set(parts(name))==set(parts(base)+['api']):
+        return 'related'
+    return 'skip'
 
 @lru_cache(maxsize=128)
 def service_match(term):
@@ -76,6 +95,11 @@ def navigation(label,query):
         return 'next'
     if s in ROOT:
         return 'root'
+    api_kind=api_section(label,query)
+    if api_kind:
+        return 'service' if api_kind=='service' else None
+    if s=='vpn' and not re.search(r'vpn|впн|في بي ان',clean(query)):
+        return None
     if s in CATEGORY:
         return 'category'
     base=re.sub(r'\s+(?:plans|subscriptions|prices|тарифы|باقات|الخطط|packages|products|اشتراكات)$','',s)
@@ -109,6 +133,12 @@ def lines_for(text,labels,match,context='',include_text=True):
     for label in labels:
         value=clean(label)
         if re.match(r'^\s*(?:[-—─_*·]\s*){3,}',value):
+            continue
+        # A leading dollar amount may be the API balance, not the selling price.
+        tail=re.search(r'—\s*(\d+[.,]\d{2})(?:\s*\[(\d+)\])?(?:\s*—\s*('+SOLD+r'))?\s*$',value)
+        if tail and match.search(value) and (not price.search(value) or re.search(r'\bapi\b',value)):
+            suffix=(' '+tail[2]+' stock') if tail[2] else (' '+(tail[3] or ''))
+            yield value[:tail.start()]+'— price '+tail[1]+' unspecifiedcurrency'+suffix
             continue
         if not price.search(value):
             if match.search(value) and re.search(r'—\s*\d+[.,]\d{2}(?:\s*—.*)?$',value):
@@ -212,7 +242,85 @@ async def start_bot(web,peer,report):
     report['started']=True
     report['actions']+=1
 
-async def inspect_store(web,peer,query,match,cutoff,mode,report,emit,start=False,guide=None):
+class StockNotices:
+    """Explicit status replies in one bot chat, independent of catalog order."""
+    status=rf'(?:{SOLD}|{RESTOCK}|{QUANTITY})'
+    suffix=re.compile(rf'(.+?)[\s:—–|\-]+(?:(?:is|currently|is currently|уже)\s+)?({status})')
+    prefix=re.compile(rf'({status})[\s:—–|\-]+(.+)')
+    product=re.compile(r'^(?:товар|product|item|منتج|المنتج|produk|producto|商品)[\s:—–|\-]+')
+
+    @classmethod
+    def name(cls,text):
+        return compact(price.sub('',cls.product.sub('',clean(text).strip(' \t❌⚠🔴✅📦'))))
+
+    def __init__(self):
+        self.events={}
+
+    def read(self,body,stamp):
+        previous=''
+        for raw in body.splitlines()[:80]:
+            line=clean(raw).strip(' \t❌⚠🔴✅📦.!')
+            if not line or re.search(NEGATED,line) or len(line)>240 or '?' in line or '؟' in line:
+                previous=''
+                continue
+            after=self.suffix.fullmatch(line)
+            before=self.prefix.fullmatch(line)
+            if after:
+                label,status=after.groups()
+            elif before:
+                status,label=before.groups()
+            elif previous and re.fullmatch(self.status,line):
+                label,status=previous,line
+            else:
+                previous=line
+                continue
+            previous=''
+            name=self.name(label)
+            if name and stamp>=self.events.get(name,(0,None))[0]:
+                self.events[name]=(stamp,*availability(status))
+
+    def apply(self,rows,link):
+        changed=False
+        for r in rows:
+            if not r.get('bot') or r['link']!=link:
+                continue
+            name=self.name(r['excerpt'])
+            event=self.events.get(name)
+            if not event or event[0]<=r.get('stockTime',0):
+                continue
+            if r['availability']!='Unverified' and event[0]<r['stamp']:
+                continue
+            r.update(stockTime=event[0],availability=event[1],stock=event[2])
+            if event[1]=='In stock' and 1000000000<event[0]<time.time()-86400:
+                r.update(availability='Stale',stock=None)
+            changed=True
+        return changed
+
+async def advise(guide,query,heading,choices,report):
+    """Read all eligible choices in bounded windows, including late categories."""
+    for offset in range(0,len(choices),12):
+        if report.get('guided',0)>=10:
+            report['limit']=True
+            return None
+        labels=[c[3]['label'] for c in choices[offset:offset+12]]
+        report['guided']=report.get('guided',0)+1
+        answer=await guide(query,heading,labels)
+        if answer is None:
+            return None
+        if answer==-1:
+            continue
+        if type(answer) is int and 0<=answer<len(labels):
+            return offset+answer
+        return None
+    return -1
+
+
+def route_key(peer,query,mode,choices):
+    return [peer,words(query.split('|')[0]),mode,sorted((kind,bool(b.get('mid')),words(b['label']))
+            for _,kind,_,b in choices)]
+
+
+async def inspect_store(web,peer,query,match,cutoff,mode,report,emit,start=False,guide=None,notices=None,learn=False):
     if not peer.isdigit():
         raise WebIssue('Store menus are limited to selected bots.')
     if start:
@@ -246,11 +354,16 @@ async def inspect_store(web,peer,query,match,cutoff,mode,report,emit,start=False
     extracted=set()
     path=[]
     blocked=False
-    for step in range(11):
+    replans=0
+    pending=[]
+    for step in range(23):
         latest=data['list'][-1]
         options=[]
+        current_offers=False
         for row in data['list']:
             buttons=row['buttons']
+            if notices and row['stamp']>cutoff:
+                notices.read(row['text'],row['stamp'])
             if not buttons and not step and not start and mode!='manual':
                 continue
             labels=[x['label'] for x in buttons]
@@ -259,6 +372,12 @@ async def inspect_store(web,peer,query,match,cutoff,mode,report,emit,start=False
             if changed or fresh:
                 context=path[-1] if path and (changed or row==latest) else ''
                 for line in lines_for(row['text'],labels,match,context,include_text=bool(changed or mode=='manual' or start)):
+                    if row is latest:
+                        current_offers=True
+                    if learn and changed and row is latest and pending:
+                        for key,label in pending:
+                            cache('route',key,label,7*86400)
+                        pending.clear()
                     key=(row['mid'],line)
                     if key in extracted:
                         continue
@@ -281,21 +400,22 @@ async def inspect_store(web,peer,query,match,cutoff,mode,report,emit,start=False
         if mode in ('manual','read'):
             report['status']='Visible menu checked' if mode=='manual' else 'Recent buttons checked'
             return
-        if step>=10:
+        if report['actions']-int(bool(report.get('started')))>=20:
             report['status']='Menu limit reached'
             return
         choices=[]
         languages={words(b['label']) for b in options if not b['blocked']}
         language=language_choice(languages,query.split('|')[0])
-        if peer=='8880231178' and languages=={'русский','english'}:
+        if languages=={'русский','english'} and (peer=='8880231178' or 'язык' in words(latest['text'])):
             language='русский'
+        grouped=sum(counted(b['label']) for b in options if not b['blocked'])>=2
         for b in options:
             kind=navigation(b['label'],query)
             if language and words(b['label'])==language:
                 kind='language'
             # This store labels its top-level catalog entry "Купить".
             # Never allow the same label inside a product or checkout.
-            if (peer=='8880231178' and not path and words(b['label'])=='купить'
+            if (peer=='8880231178' and not path and step<=1 and b.get('mid') and words(b['label'])=='купить'
                 and languages=={'пополнить баланс','купить','профиль','правила'}
                 and 'добро пожаловать в dobrovski' in clean(latest['text'])
                 and not price.search(clean(latest['text']))):
@@ -303,52 +423,84 @@ async def inspect_store(web,peer,query,match,cutoff,mode,report,emit,start=False
             if b['blocked']:
                 blocked=True
                 continue
-            if not kind and guide and b.get('mid') and section_candidate(b['label']):
+            api_kind=api_section(b['label'],query) if not kind else None
+            if api_kind:
+                if api_kind=='related':
+                    report['related']=b['label'][:65]
+                continue
+            if not current_offers and not kind and guide and b.get('mid') and section_candidate(b['label'],grouped):
                 kind='suggested'
             if not kind:
+                continue
+            if kind=='back' and words(b['label']) in {'السابق','previous','previous page','предыдущая'}:
                 continue
             token=(tuple(path),words(b['label']),str(buttons) if kind=='next' else '')
             if token in visited or (kind=='back' and (not path or extracted)):
                 continue
-            if kind=='root' and (path or any(navigation(x['label'],query) in ('next','service') for x in buttons if not x['blocked'])):
+            if kind=='root' and (path or grouped or any(navigation(x['label'],query)=='service' or
+                    (navigation(x['label'],query)=='next' and words(x['label']) not in ('more','المزيد')) for x in buttons if not x['blocked'])):
                 continue
             rank={'language':0,'service':0,'root':1,'category':2,'suggested':2,'next':3,'back':4}[kind]
             choices.append((rank,kind,token,b))
+        if current_offers and not grouped and not any(c[1]=='root' for c in choices) and not any(c[1] in ('next','service') for c in choices):
+            report['status']='Menu checked'
+            return
         if not choices:
             report['status']='Menu checked' if extracted else ('External or unsupported menu' if blocked else 'No matching menu · try manual')
             return
-        choices.sort(key=lambda x:x[0])
+        choices.sort(key=lambda x:(x[0],not bool(x[3].get('mid'))))
+        if grouped and not extracted and choices[0][1]!='service':
+            # Prefer explicit category headings over unrelated counted product names.
+            choices.sort(key=lambda x:(x[1]=='back',x[1]=='suggested' and not section_candidate(x[3]['label']),x[0]))
+            if choices[0][1]=='back':
+                report['status']='No matching category'
+                return
+        if choices[0][1]=='back' and report.get('related'):
+            report['status']='Separate API category found'
+            return
         pick=None
-        if guide and (len(choices)>1 or choices[0][1]=='suggested') and choices[0][1] not in ('service','language'):
+        signature=route_key(peer,query,mode,choices)
+        if learn and choices[0][1] not in ('service','language','next','back'):
+            learned=cache('route',signature)
+            matches=[i for i,(_,kind,_,b) in enumerate(choices)
+                     if kind not in ('next','back') and [words(b['label']),bool(b.get('mid'))]==learned]
+            if len(matches)==1:
+                pick=matches[0]
+                report['reused']=report.get('reused',0)+1
+        if pick is None and guide and (len(choices)>1 or choices[0][1] in ('suggested','category')) and choices[0][1] not in ('service','language','next','back'):
             report['status']='JEV · reading menu'
             try:
-                pick=await guide(query,latest['text'],[c[3]['label'] for c in choices[:12]])
-                if pick is not None and not -1<=pick<min(12,len(choices)):
-                    pick=None
-                report['guided']=report.get('guided',0)+1
+                pick=await advise(guide,query,latest['text'],choices,report)
             except Exception:
                 report['fallback']=True
                 guide=None
             if pick==-1:
-                report['status']='JEV · no matching path'
+                report['status']='Menu checked' if current_offers else 'JEV · no matching path'
                 return
         if pick is None:
             choices=[c for c in choices if c[1]!='suggested']
             if not choices:
-                report['status']='Unverified category · try manual'
+                report['status']='Menu checked' if current_offers else 'Unverified category · try manual'
                 return
         _,kind,token,b=choices[pick or 0]
-        visited.add(token)
-        if kind=='back':
-            path.pop()
-        elif kind not in ('next','language'):
-            path.append(b['label'])
         report['status']='Opening '+b['label']
         await asyncio.sleep(1.3)
         check=await snapshot(web,peer)
         if check['list'][-1]!=latest or check['keyboard']!=data['keyboard']:
-            raise WebIssue('Menu changed before selection.')
+            if replans>=2:
+                raise WebIssue('Menu changed before selection.')
+            replans+=1
+            data=check
+            continue
         await press(web,peer,b)
+        visited.add(token)
+        if kind=='back':
+            path.pop()
+            if pending:
+                pending.pop()
+        elif kind not in ('next','language'):
+            pending.append((signature,[words(b['label']),bool(b.get('mid'))]))
+            path.append(b['label'])
         report.setdefault('route',[]).append(b['label'])
         report['actions']+=1
         for _ in range(12):
